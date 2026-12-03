@@ -101,8 +101,15 @@
       sr.push(row("العهدة الافتتاحية", "", money(R.float)));
       sr.push(row(R.close ? "كان المتوقع في الدرج" : "النقد المتوقع في الدرج", R.close ? "" : "العهدة + الكاش − المرتجعات والمصروفات", money(R.expected)));
       if (R.close) {
-        sr.push(row("المعدود فعلًا", R.closedBy ? "قفلها " + R.closedBy : "", money(R.counted)));
-        sr.push(row(R.variance < 0 ? "عجز" : R.variance > 0 ? "زيادة" : "مطابق", "", money(Math.abs(R.variance || 0))).replace('class="lv-row"', R.variance ? 'class="lv-row bad"' : 'class="lv-row"'));
+        var card = R.cardCounted != null;
+        var vl = function (v, w) { return v < 0 ? (w ? "عجز في " + w : "عجز") : v > 0 ? (w ? "زيادة في " + w : "زيادة") : (w ? w + " مطابق" : "مطابق"); };
+        sr.push(row(card ? "النقد في الدرج" : "المعدود فعلًا", R.closedBy ? "قفلها " + R.closedBy : "", money(R.counted)));
+        sr.push(row(vl(R.variance, card ? "الكاش" : ""), "", money(Math.abs(R.variance || 0))).replace('class="lv-row"', R.variance ? 'class="lv-row bad"' : 'class="lv-row"'));
+        if (card) {
+          sr.push(row("المسجّل على الشبكة", "مدى وApple Pay وSTC Pay", money(R.cardExpected)));
+          sr.push(row("إجمالي ماكينة الشبكة", "", money(R.cardCounted)));
+          sr.push(row(vl(R.cardVariance, "الشبكة"), "", money(Math.abs(R.cardVariance || 0))).replace('class="lv-row"', R.cardVariance ? 'class="lv-row bad"' : 'class="lv-row"'));
+        }
       }
       $("lvShift").innerHTML = sr.join("");
     }

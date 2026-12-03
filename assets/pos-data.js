@@ -73,7 +73,9 @@
     var s = summarize(orders);
     var pay = (payouts || []).filter(function (p) { return p && p.shift === sh.id; }).reduce(function (a, p) { return a + (Number(p.a) || 0); }, 0);
     return { id: sh.id, by: who(sh.user), open: sh.open, close: sh.close || 0, z: sh.z || "", float: Number(sh.float) || 0, count: s.count, net: s.net, refunds: s.refunds, pays: s.by, payouts: r2(pay),
-      expected: sh.close ? Number(sh.expected) || 0 : expectedCash(sh, orders, payouts), counted: sh.close ? Number(sh.counted) || 0 : null, variance: sh.close ? Number(sh.variance) || 0 : null, closedBy: sh.closedBy ? who(sh.closedBy) : "" };
+      expected: sh.close ? Number(sh.expected) || 0 : expectedCash(sh, orders, payouts), counted: sh.close ? Number(sh.counted) || 0 : null, variance: sh.close ? Number(sh.variance) || 0 : null, closedBy: sh.closedBy ? who(sh.closedBy) : "",
+      // إقفال بالإجماليات: ماكينة الشبكة (المسجّل على الكاشير مقابل اللي الكاشير كتبه من الماكينة)
+      cardExpected: sh.close && sh.cardCounted != null ? Number(sh.cardExpected) || 0 : null, cardCounted: sh.close && sh.cardCounted != null ? Number(sh.cardCounted) || 0 : null, cardVariance: sh.close && sh.cardCounted != null ? Number(sh.cardVariance) || 0 : null };
   }
 
   /* آخر نسخة من حالة الكاشير (من غير قائمة الطلبات الكاملة — دي بتيجي من pos_sales) */
