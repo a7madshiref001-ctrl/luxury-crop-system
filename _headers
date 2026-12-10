@@ -28,6 +28,8 @@
   Cache-Control: no-cache
 /pos/sw.js
   Cache-Control: no-cache
+/pos/version.json
+  Cache-Control: no-cache
 /pos/assets/*
   Cache-Control: public, max-age=604800
 # END POS
