@@ -22,6 +22,8 @@
   }
   function clock(t) { return t ? new Date(t).toLocaleTimeString("ar-SA-u-nu-latn", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Riyadh" }) : "—"; }
   function dateAr(t) { return t ? new Date(t).toLocaleDateString("ar-SA-u-nu-latn-ca-gregory", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Riyadh" }) : ""; }
+  // عدد أيام العمل من فتح الوردية لحد دلوقتي
+  function daysOpen(t) { return Math.round((Date.parse(P.dayKey()) - Date.parse(P.dayKey(t))) / 86400000); }
   function row(name, sub, value, extra) {
     return '<div class="lv-row"><div class="n"><b>' + esc(name) + "</b>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + "</div>" + (extra || "") + (value == null ? "" : '<div class="v">' + value + "</div>") + "</div>";
   }
@@ -69,11 +71,15 @@
     paintInvoices(o);
     $("lvDay").textContent = "يوم العمل ⁦" + o.day + "⁩";
     if (!o.hasCopy) status("الكاشير غير مربوط بالسيرفر بعد. افتح الكاشير على جهاز المحل بحساب المدير واضغط «تسجيل الدخول والربط» في الشريط الأسود أسفل الشاشة (مرة واحدة فقط)، وبعدها تظهر الأرقام هنا تلقائيًا.", "warn");
-    else {
+    else if (!o.today) {
+      // يوم جديد ولسه مفيش حفظ من الكاشير: ده طبيعي والمحل مقفول، والأرقام لآخر يوم عمل. تنبيه بس لو عدّى 14 ساعة
+      status("لا يوجد حفظ من الكاشير اليوم حتى الآن · الأرقام لآخر يوم عمل ⁦" + o.day + "⁩ · آخر حفظ " + dateAr(o.savedAt) + " " + clock(o.savedAt) + (rtOn ? " · مباشر" : ""), Date.now() - o.savedAt > 14 * 3600000 ? "warn" : "");
+    } else {
       var stale = Date.now() - o.savedAt > 15 * 60000;
-      status((stale ? "آخر حفظ من الكاشير " : "الكاشير متصل · آخر حفظ ") + ago(o.savedAt) + (o.today ? "" : " · آخر يوم عمل مسجّل " + o.day) + (rtOn ? " · مباشر" : ""), stale ? "warn" : "ok");
+      status((stale ? "آخر حفظ من الكاشير " : "الكاشير متصل · آخر حفظ ") + ago(o.savedAt) + (rtOn ? " · مباشر" : ""), stale ? "warn" : "ok");
     }
     var s = o.sum;
+    $("lvNetL").textContent = !o.hasCopy || o.today ? "صافي مبيعات اليوم كله" : "صافي مبيعات آخر يوم عمل ⁦" + o.day + "⁩";
     $("lvNet").textContent = money(s.net);
     $("lvNetD").textContent = s.count ? "آخر فاتورة رقم " + (o.lastInvoice || "—") : "لا توجد فواتير محفوظة لهذا اليوم بعد";
     $("lvCount").textContent = s.count;
@@ -91,7 +97,7 @@
       $("lvShiftSub").textContent = "كشف الوردية · لا توجد وردية النهارده";
       $("lvShiftNet").textContent = "0"; $("lvShiftD").textContent = "تظهر هنا أول ما الكاشير يفتح وردية."; $("lvShift").innerHTML = "";
     } else {
-      $("lvShiftSub").textContent = "كشف الوردية · " + (R.close ? "اتقفلت" + (R.z ? " " + R.z : "") : "مفتوحة الآن");
+      $("lvShiftSub").textContent = "كشف الوردية · " + (R.close ? "اتقفلت" + (R.z ? " " + R.z : "") : daysOpen(R.open) > 1 ? "مفتوحة من " + (daysOpen(R.open) === 2 ? "يومين" : daysOpen(R.open) + (daysOpen(R.open) > 10 ? " يوم" : " أيام")) + " ولم تُقفل" : "مفتوحة الآن");
       $("lvShiftNet").textContent = money(R.net);
       $("lvShiftD").textContent = (R.by || "—") + " · من " + dateAr(R.open) + " " + clock(R.open) + (R.close ? " لحد " + clock(R.close) : "");
       var sr = [row("فواتير الوردية", "", String(R.count))];

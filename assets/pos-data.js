@@ -92,6 +92,17 @@
     if (r.error) throw r.error;
     return (r.data || []).map(function (x) { return x.data || {}; });
   }
+  // كل فواتير الوردية من يوم ما اتفتحت، حتى لو فضلت مفتوحة أيام (مش يوم الفتح والنهارده بس)
+  async function salesOfShift(sh) {
+    var c = client(), out = [], size = 1000;
+    for (var at = 0; ; at += size) {
+      var r = await c.from("pos_sales").select("id,data").eq("store_key", STORE).gte("day", dayKey(sh.open)).eq("data->>shift", sh.id).order("id", { ascending: true }).range(at, at + size - 1);
+      if (r.error) throw r.error;
+      var rows = r.data || [];
+      rows.forEach(function (x) { out.push(x.data || {}); });
+      if (rows.length < size) return out;
+    }
+  }
   async function daysFrom(day, n) {
     var c = client();
     var from = addDays(day, -(n - 1));
@@ -119,8 +130,7 @@
     var last = shifts.filter(function (s) { return s && s.close; }).sort(function (a, b) { return b.close - a.close; })[0] || null;
     var rep = open || last, shOrders = [];
     if (rep) {
-      shOrders = orders.filter(function (o) { return o && o.shift === rep.id; });
-      if (dayKey(rep.open) !== day) { try { shOrders = shOrders.concat((await salesOf(dayKey(rep.open))).filter(function (o) { return o && o.shift === rep.id; })); } catch (e) { /* الكشف يطلع من فواتير النهارده بس */ } }
+      shOrders = dayKey(rep.open) === day ? orders.filter(function (o) { return o && o.shift === rep.id; }) : await salesOfShift(rep);
     }
     var who = function (id) { var u = staff.filter(function (x) { return x.id === id; })[0]; return u ? u.name : ""; };
     return {
