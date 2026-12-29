@@ -52,3 +52,4 @@ button.ph__st:active{transform:scale(.97)}
 .ph__old{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:14px;background:#fff6e6;border:1px solid #f0d9ae;color:#7a4d08;font-size:12.5px;line-height:1.7}
 .ph__old .dot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
 .ph--old .ph__big>b,.ph--old .ph__g b{opacity:.4}
+.ph__old--calm{background:var(--card);border-color:var(--line);color:var(--muted)}

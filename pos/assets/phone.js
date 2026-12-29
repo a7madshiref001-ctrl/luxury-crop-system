@@ -1,4 +1,5 @@
-/* جوال المدير — شاشة مربوطة بالكاشير بـQR (زي الكشك والمطبخ). من غير بريد ولا كلمة سر: المفتاح في الكود نفسه.
+/* جوال المدير — مربوط بـQR من الكاشير. من غير بريد ولا كلمة سر: المفتاح في الكود نفسه.
+   v37: الأرقام بتتقري من السيرفر (pos_phone_read)، فبتظهر حتى لو جهاز الكاشير نايم أو مقفول. والبث من الكاشير للسرعة بس.
    الكاشير بيبعت الملخّص كل ما يتغيّر حاجة (فاتورة، وردية، صنف موقوف) فبيظهر هنا في نفس اللحظة. */
 (function () {
   'use strict';
@@ -24,8 +25,37 @@
      فالآيفون بعد ما يصحى من القفل كان يعرض أرقام واقفة ومكتوب عليها مباشر. */
   const FRESH_MS = 40000;
   const fresh = () => !!(L.statsAt && Date.now() - L.statsAt < FRESH_MS);
+
+  /* ---------- القراءة من السيرفر ---------- */
+  const KEY = D.CFG.key || 'darj:v1', C = D.CFG.connect || {};
+  const srv = { stats: null, ver: -1, okAt: 0, seenAt: 0, bad: '', tryAt: 0, busy: false, token: '' };
+  const SEEN_MS = 180000; // الكاشير بيقول «أنا شغال» كل دقيقة
+  const srvOk = () => !!(srv.okAt && Date.now() - srv.okAt < 30000);
+  const seen = () => srvOk() && Date.now() - srv.seenAt < SEEN_MS;
+  const hex = async (t) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))).map((b) => b.toString(16).padStart(2, '0')).join('');
+  async function pull() {
+    if (srv.busy || !D.SAT || !C.url || !C.key) return;
+    srv.busy = true; srv.tryAt = Date.now();
+    const ab = new AbortController(), t = setTimeout(() => ab.abort(), 8000); // اتصال معلّق (شبكة ضعيفة أو رجوع من النوم): يتقطع ونحاول تاني
+    try {
+      if (!srv.token) srv.token = await hex('darj-phone:' + JSON.parse(localStorage.getItem(KEY + ':pair')).s);
+      const r = await fetch(C.url + '/rest/v1/rpc/pos_phone_read', { method: 'POST', cache: 'no-store', signal: ab.signal, headers: { apikey: C.key, 'content-type': 'application/json' }, body: JSON.stringify({ p_key: KEY, p_token: srv.token, p_ver: srv.ver }) });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const j = await r.json();
+      srv.bad = j && j.ok ? '' : (j && j.reason) || 'none';
+      if (j && j.ok) {
+        srv.okAt = Date.now(); srv.seenAt = Date.now() - Math.max(0, new Date(j.now) - new Date(j.seen));
+        if (j.stats) { srv.stats = j.stats; srv.ver = j.ver; if (best() === srv.stats) try { localStorage.setItem(KEY + ':stats', JSON.stringify(j.stats)); } catch (e) { /* */ } paint(); }
+      } else srv.okAt = 0;
+    } catch (e) { /* مفيش نت: الحالة بتبان لوحدها لما آخر قراءة ناجحة تقدم */ }
+    clearTimeout(t); srv.busy = false;
+    if (sigNow() !== sig) paint();
+  }
+  // الأحدث يكسب: البث المباشر من الكاشير، أو نسخة السيرفر، أو آخر نسخة على الجوال
+  const best = () => [L.stats, srv.stats, cached()].filter(Boolean).sort((a, b) => (b.at || 0) - (a.at || 0))[0] || null;
+  setInterval(() => { if (document.visibilityState !== 'hidden' && Date.now() - srv.tryAt > (fresh() ? 20000 : 5000)) pull(); }, 1000);
   let sig = '';
-  const sigNow = () => [D.SAT, fresh(), L.hubOnline(), L.status, Math.floor(Date.now() / 60000)].join('|');
+  const sigNow = () => [D.SAT, fresh(), srvOk(), seen(), srv.bad, L.hubOnline(), L.status, Math.floor(Date.now() / 60000)].join('|');
 
   function paint() {
     sig = sigNow();
@@ -36,16 +66,19 @@
       root.innerHTML = head('') + `<div class="ph__c ph__empty"><b>الجوال غير مربوط بعد</b>افتح الكاشير على جهاز المحل ← Settings ← Devices، واضغط «ربط جهاز» عند «متابعة المدير من الجوال»، وامسح الكود بكاميرا هذا الجوال. مرة واحدة وتفضل مربوطة.${home ? '<br><br><b>على الآيفون:</b>امسح الكود بالكاميرا فتفتح الصفحة في Safari، ومن هناك: مشاركة ← «إضافة إلى الشاشة الرئيسية». بعدها احذف هذه الأيقونة القديمة.' : ''}</div>`;
       return;
     }
-    const st = L.stats || cached();
-    const on = L.hubOnline(), now = fresh(), link = L.status === 'on';
+    const st = best();
+    const on = L.hubOnline(), up = fresh() || seen(), now = fresh() || srvOk(), link = L.status === 'on';
     // الحالة نفسها زرار: الضغط عليها بيفتح اتصال جديد ويطلب آخر الأرقام من الكاشير على طول
-    const pill = on && now ? '<button type="button" class="ph__st on" data-ref title="تحديث"><i class="dot"></i>مباشر</button>'
+    const pill = up ? '<button type="button" class="ph__st on" data-ref title="تحديث"><i class="dot"></i>مباشر</button>'
+      : srvOk() ? `<button type="button" class="ph__st" data-ref title="تحديث">الكاشير مقفول</button>`
       : !link ? '<button type="button" class="ph__st wait" data-ref><i class="dot pulse"></i>جارٍ الاتصال…</button>'
       : on ? '<button type="button" class="ph__st wait" data-ref><i class="dot pulse"></i>جارٍ التحديث…</button>'
       : `<button type="button" class="ph__st wait" data-ref>بانتظار الكاشير${st ? ' · آخر تحديث ' + ago(st.at) : ''}</button>`;
     root.classList.toggle('ph--old', !!st && !now);
+    if (!st && srv.bad === 'key' && !on) { root.innerHTML = head(pill) + '<div class="ph__c ph__empty"><b>الربط يحتاج تجديدًا</b>من كاشير المحل: Settings ← Devices ← «متابعة المدير من الجوال»، ثم امسح الكود بكاميرا هذا الجوال.</div>'; return; }
     if (!st) { root.innerHTML = head(pill) + '<div class="ph__c ph__empty"><b>بانتظار الكاشير</b>أول ما يكون الكاشير مفتوحًا ومتصلًا بالإنترنت تظهر الأرقام هنا لحظيًا.</div>'; return; }
-    const oldNote = now ? '' : `<div class="ph__old"><i class="dot${on || !link ? ' pulse' : ''}"></i><span>${on || !link ? 'جارٍ التحديث من الكاشير…' : 'الكاشير غير متصل الآن.'} الأرقام أدناه من آخر تحديث الساعة ${clock(st.at)}${Date.now() - st.at > 60000 ? ' (' + ago(st.at) + ')' : ''}.</span></div>`;
+    const wasDay = D.dayKey && st.day && st.day < D.dayKey(Date.now()) ? ' هذه أرقام آخر يوم عمل.' : '';
+    const oldNote = up ? '' : now ? `<div class="ph__old ph__old--calm"><span>الكاشير غير متصل من ${Date.now() - srv.seenAt > 72000000 ? esc(date(srv.seenAt)) + ' ' : ''}${clock(srv.seenAt)}. الأرقام هي آخر ما حُفظ، وأي بيع بعدها يظهر فور اتصاله.${wasDay}</span></div>` : `<div class="ph__old"><i class="dot${on || !link ? ' pulse' : ''}"></i><span>${on || !link ? 'جارٍ التحديث من الكاشير…' : 'الكاشير غير متصل الآن.'} الأرقام أدناه من آخر تحديث الساعة ${clock(st.at)}${Date.now() - st.at > 60000 ? ' (' + ago(st.at) + ')' : ''}.</span></div>`;
     const s = st.sum, net = D.r2(s.gross - s.refunds), avg = s.count ? D.r2(net / s.count) : 0, nm = st.names || {};
     const by = Object.keys(s.by).sort((a, b) => s.by[b] - s.by[a]);
     const shown = all ? st.inv : st.inv.slice(0, 12);
@@ -60,7 +93,7 @@
       return `<details data-id="${esc(x.id)}"${open[x.id] ? ' open' : ''}><summary><span><b class="n">${esc((x.inv || 'طلب') + ' · #' + x.no)}${tag}</b><small>${esc(old + clock(x.ts) + who + (pays ? ' · ' + pays : ''))}</small></span><span class="v">${money(x.total)}</span></summary>`
         + x.lines.map((l) => `<div class="ph__il"><span>${esc(l.q + '× ' + l.n)}${l.note ? ' · ' + esc(l.note) : ''}</span><b>${money(l.t)}</b></div>`).join('') + `<div class="ph__meta">${esc(meta)}</div></details>`;
     }).join('');
-    const w = st.who;
+    const w = up ? st.who : null; // الكاشير مقفول: «مين شغّال الآن» ماتبقاش صحيحة
     const who = !w ? '' : w.u
       ? `<div class="ph__r"><span>على الكاشير الآن<small>${esc(ROLE[w.role] || '')} · مسجّل من ${esc(date(w.since))} ${clock(w.since)}</small></span><b>${esc(w.name)}</b></div>`
       : '<div class="ph__r"><span>على الكاشير الآن<small>الكاشير مقفول — لا أحد مسجّل</small></span><b>—</b></div>';
@@ -102,14 +135,16 @@
   }
   root.addEventListener('click', (e) => {
     if (e.target.closest('#phMore')) { all = !all; paint(); }
-    if (e.target.closest('[data-ref]') && L.refresh) { L.statsAt = 0; L.refresh(); paint(); }
+    if (e.target.closest('[data-ref]')) { srv.busy = false; pull(); if (L.refresh) L.refresh(); }
   });
   root.addEventListener('toggle', (e) => { const el = e.target; if (el && el.dataset && el.dataset.id) open[el.dataset.id] = el.open; }, true);
   L.on(paint);
   // الحالة (مباشر/جارٍ التحديث/بانتظار الكاشير) بتتغيّر مع الوقت من غير رسالة: نرسم من جديد لما تتغيّر بس
   setInterval(() => { if (sigNow() !== sig) paint(); }, 3000);
   // رجع من القفل: أول لحظة لازم تقول «جارٍ التحديث» مش «مباشر» على أرقام قديمة
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') paint(); });
-  window.addEventListener('pageshow', (e) => { if (e.persisted) paint(); });
-  paint();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { srv.busy = false; pull(); paint(); } });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) { srv.busy = false; pull(); paint(); } });
+  window.addEventListener('online', () => { srv.busy = false; pull(); });
+  paint(); pull();
+  window.DARJ_PHONE = { srv, best }; // للاختبار
 })();

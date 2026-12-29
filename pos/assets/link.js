@@ -688,7 +688,7 @@
   function waitBox() {
     const el = document.createElement('div');
     el.className = 'lock'; el.id = 'rmWait'; el.hidden = true;
-    el.innerHTML = '<div class="lock__in" style="grid-template-columns:1fr;max-width:460px"><div class="lock__side" style="text-align:center;display:grid;gap:12px;justify-items:center"><div class="spin-dot"></div><b id="rmT" style="font-size:18px"></b><span id="rmS" class="muted" style="font-size:13px;line-height:1.8"></span></div></div>';
+    el.innerHTML = '<div class="lock__in" style="grid-template-columns:1fr;max-width:460px"><div class="lock__side" style="text-align:center;display:grid;gap:12px;justify-items:center"><div class="spin-dot"></div><b id="rmT" style="font-size:18px"></b><span id="rmS" class="muted" style="font-size:13px;line-height:1.8"></span>' + (CFG.phone ? '<a class="btn btn--ink btn--block" href="phone.html"><span class="bi"><b>Today summary</b><small>ملخص اليوم — يعمل حتى لو الكاشير مقفول</small></span></a>' : '') + '</div></div>';
     document.body.appendChild(el);
     return {
       show: (t, s) => { el.hidden = false; el.querySelector('#rmT').textContent = t || ''; el.querySelector('#rmS').textContent = s || ''; },

@@ -3,6 +3,24 @@ if ('serviceWorker' in navigator && /\/(pos|luxury-crop-pos)\//.test(location.pa
   window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
 }
 
+/* شاشة جهاز الكاشير ماتنامش طول ما صفحة الكاشير مفتوحة قدام الموظف (v37): لو نامت، الشاشات المربوطة وطلبات الموقع بتقف.
+   مش على الكاشير المفتوح من الجوال. ولو المتصفح مابيدعمش ده مابيحصلش حاجة. */
+(function () {
+  'use strict';
+  if (!navigator.wakeLock || !/\/app(\.html)?$/.test(location.pathname)) return;
+  var lock = null, asking = false;
+  function hold() {
+    if (lock || asking || document.visibilityState !== 'visible' || (window.DARJ && window.DARJ.REMOTE)) return;
+    asking = true;
+    navigator.wakeLock.request('screen').then(function (l) { lock = l; l.addEventListener('release', function () { lock = null; }); }).catch(function () { /* البطارية ضعيفة أو المتصفح رفض: نجرّب تاني */ }).then(function () { asking = false; });
+  }
+  document.addEventListener('visibilitychange', hold);
+  document.addEventListener('pointerdown', hold, { passive: true });
+  setInterval(hold, 30000);
+  setTimeout(hold, 1500);
+  window.DARJ_WAKE = function () { return !!lock; }; // للاختبار
+})();
+
 /* تحديث تلقائي (v35): كل جهاز بيسأل كل دقيقة عن رقم آخر إصدار (version.json)، فأي إصلاح جديد بيوصل لوحده
    من غير ما حد في المحل يعمل ريفريش.
    - جوال المدير وصفحة الدخول وشاشة العميل: بتتحدّث لوحدها أول ما الجهاز يبقى فاضي (مفيش حد بيكتب ولا نافذة مفتوحة).

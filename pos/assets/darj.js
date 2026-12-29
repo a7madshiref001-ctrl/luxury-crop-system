@@ -21,6 +21,14 @@
      الجهاز ده مالوش بيانات خاصة: بياخد نسخة كاملة من كاشير المحل، وكل تعديل بيتبعت له ويتنفّذ هناك.
      الجهاز اللي عمل مفتاح الربط بنفسه هو الكاشير الأصلي، فعمره ما يتحول لكاشير عن بُعد. */
   D.REMOTE = false;
+  // لينك ربط الكاشير الكامل (app.html#pair=…) على جهاز من غير بيانات: جهاز مربوط، مش كاشير جديد
+  try {
+    const pm = /[#&]pair=([A-Za-z0-9_-]{16,64})/.exec(location.hash);
+    if (pm && /\/app(\.html)?$/.test(location.pathname) && !localStorage.getItem(BASE + ':pair')) {
+      let own = null; try { own = JSON.parse(localStorage.getItem(BASE + ':live:state') || 'null'); } catch (e) { /* */ }
+      if (!own || !own.setup) { localStorage.removeItem(BASE + ':linksec'); localStorage.setItem(BASE + ':pair', JSON.stringify({ s: pm[1], at: Date.now() })); }
+    }
+  } catch (e) { /* */ }
   D.pairedRemote = () => {
     try {
       const p = JSON.parse(localStorage.getItem(BASE + ':pair') || 'null');

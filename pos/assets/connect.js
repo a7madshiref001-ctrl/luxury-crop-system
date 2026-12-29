@@ -257,6 +257,21 @@
     if (back) { bfRan = false; inserted.clear(); }
     return true;
   }
+  /* v37: ملخّص جوال المدير على السيرفر. الجوال بيقراه بمفتاح الـQR من غير ما يستنى الكاشير يكون صاحي.
+     المفتاح نفسه مابيتبعتش: السيرفر بيخزن بصمته بس. ولو الحفظ ده فشل، حفظ الفواتير مابيتأثرش. */
+  let phSig = '', phSec = '', phHash = '';
+  const hex = async (t) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))).map((b) => b.toString(16).padStart(2, '0')).join('');
+  async function flushPhone(c) {
+    const LK = window.DARJ_LINK;
+    if (!(D.CFG && D.CFG.phone) || !LK || !LK.phoneStats || !LK.secret || !D.state().setup) return;
+    const sec = LK.secret(); if (!sec) return;
+    if (sec !== phSec) { phHash = await hex(await hex('darj-phone:' + sec)); phSec = sec; phSig = ''; }
+    const st = LK.phoneStats();
+    const sg = hash(JSON.stringify(Object.assign({}, st, { at: 0 })));
+    const r = await c.rpc('pos_phone_put', { p_key: STORE, p_device: DEV, p_hash: phHash, p_stats: sg === phSig ? null : st });
+    if (r.error) throw r.error;
+    phSig = r.data && r.data.ok ? sg : '';
+  }
   async function pump(force) {
     if (busy || !cloud.on) return;
     if (!navigator.onLine) { setCloud({ state: 'offline' }); schedule(15000); return; }
@@ -273,6 +288,7 @@
         if (needState) { heldAt = Date.now(); own = await flushState(c, force === 'take'); }
       }
       const more = await flushSales(c, !own);
+      if (own) await flushPhone(c).catch(() => { phSig = ''; });
       await flushStatus(c);
       fails = 0;
       if (own) {
@@ -408,7 +424,7 @@
     client: init,
     access: async () => { const c = await init(); const r = await c.rpc('pos_access'); return r.error ? null : r.data; },
     resync: () => { if (cloud.on) syncCatalog().catch(() => {}); },
-    test: /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? { mapOrder, syncCatalog, flushSales, flushState, pump, start, restore, drawNag: () => drawNag(), reset() { client = null; started = false; paused = false; lastRev = -1; lastDay = ''; lastState = 0; fails = 0; heldAt = 0; bfRan = false; inserted.clear(); laterUntil = 0; } } : null,
+    test: /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? { mapOrder, syncCatalog, flushSales, flushState, pump, start, restore, drawNag: () => drawNag(), reset() { client = null; started = false; paused = false; lastRev = -1; lastDay = ''; lastState = 0; phSig = ''; fails = 0; heldAt = 0; bfRan = false; inserted.clear(); laterUntil = 0; } } : null,
   };
 
   // منيو الموقع اتغيّر (صنف جديد، اسم، قسم): الشاشة تتحدّث من غير إعادة فتح
@@ -448,7 +464,8 @@
     const shell = (inner) => { el.innerHTML = `<div class="lock__in" style="max-width:440px;width:100%;text-align:right"><div style="text-align:center;margin-bottom:6px"><b style="font-size:20px">${esc((D.STORE && D.STORE.nameAr) || '')}</b></div>${inner}</div>`; };
     const skip = () => { el.remove(); };
     function login(msg) {
-      shell(`<h2 style="text-align:center;margin:6px 0 4px">${bi('Sign in to load your data', 'سجّل الدخول لتحميل بيانات المحل')}</h2>
+      const phone = Math.min(screen.width || 9999, screen.height || 9999) < 600;
+      shell(`${phone ? `<div class="blind" style="margin-bottom:12px">هذا الجوال غير مربوط بكاشير المحل. للمتابعة من الجوال لا تحتاج بريدًا ولا كلمة مرور: من كاشير المحل افتح Settings ← Devices، وامسح كود «متابعة المدير من الجوال» بالكاميرا.</div>` : ''}<h2 style="text-align:center;margin:6px 0 4px">${bi('Sign in to load your data', 'سجّل الدخول لتحميل بيانات المحل')}</h2>
         <p class="muted" style="text-align:center;font-size:13px;margin:0 0 14px">الجهاز ده جديد. ادخل بحساب الكاشير وهنجيب آخر نسخة من السيرفر.</p>
         <div class="grid" style="gap:12px"><label class="field"><span>البريد</span><input class="input mono" id="wE" type="email" autocomplete="username" dir="ltr"></label>
         <label class="field"><span>كلمة المرور</span><input class="input mono" id="wP" type="password" autocomplete="current-password" dir="ltr"></label>
@@ -482,13 +499,14 @@
       const live = Date.now() - new Date(copy.updated_at).getTime() < 30 * 60000;
       const small = Math.min(screen.width || 9999, screen.height || 9999) < 600;
       const copyFirst = live || small;
+      // الجوال عمره ما ياخد مكان كاشير المحل من هنا. لو ده مقصود فعلًا: Settings ← الربط مع السيرفر ← Use this device
       const row = (a, b) => `<div class="set-row"><span><b>${a}</b></span><span class="num">${b}</span></div>`;
       shell(`<h2 style="text-align:center;margin:6px 0 10px">${bi('Data found on the server', 'لقينا بيانات المحل على السيرفر')}</h2>
         ${row('آخر حفظ', ago(new Date(copy.updated_at).getTime()))}${row('يوم العمل', esc(copy.day))}${row('آخر فاتورة', st.seq && st.seq.inv ? D.invNo(st.seq.inv) : '—')}${row('الموظفون', (st.staff || []).length)}
         <div id="wErr"></div>
         <div style="display:grid;gap:10px;margin-top:14px">
           ${copyFirst ? `<button class="btn btn--ink btn--block" id="wCopy">${bi('Open a copy', 'افتح نسخة بس (الحفظ يفضل من الجهاز الأساسي)')}</button>
-          <button class="btn btn--ghost btn--block" id="wTake">${bi('Continue here', 'كمّل من هنا (الجهاز ده يبقى الأساسي)')}</button>`
+          ${small ? '' : `<button class="btn btn--ghost btn--block" id="wTake">${bi('Continue here', 'كمّل من هنا (الجهاز ده يبقى الأساسي)')}</button>`}`
     : `<button class="btn btn--ink btn--block" id="wTake">${bi('Continue here', 'كمّل من هنا (الجهاز ده يبقى الأساسي)')}</button>
           <button class="btn btn--ghost btn--block" id="wCopy">${bi('Open a copy', 'افتح نسخة بس (الحفظ يفضل من الجهاز الأساسي)')}</button>`}
         </div><p class="muted" style="font-size:12px;margin-top:10px">${live ? '<b style="color:var(--red)">الكاشير شغّال على جهاز تاني دلوقتي.</b> ' : ''}لو الكاشير شغّال على جهاز تاني، اختار «نسخة» عشان ماتخدش مكانه. ${small ? 'وللمتابعة من الجوال استخدم صفحة الجوال المربوطة.' : ''}</p>`);
@@ -496,7 +514,7 @@
         el.querySelectorAll('button').forEach((b) => { b.disabled = true; });
         try { await adoptCopy(cl, copy, take); } catch (e) { el.querySelectorAll('button').forEach((b) => { b.disabled = false; }); el.querySelector('#wErr').innerHTML = '<div class="blind" style="color:var(--red)">تعذّر تحميل البيانات على الجهاز ده. حاول تاني.</div>'; }
       };
-      el.querySelector('#wTake').addEventListener('click', () => doit(true));
+      const tk = el.querySelector('#wTake'); if (tk) tk.addEventListener('click', () => doit(true));
       el.querySelector('#wCopy').addEventListener('click', () => doit(false));
     }
     if (c && email) choose(c, email); else login('');
