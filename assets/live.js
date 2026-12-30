@@ -71,12 +71,15 @@
     paintInvoices(o);
     $("lvDay").textContent = "يوم العمل ⁦" + o.day + "⁩";
     if (!o.hasCopy) status("الكاشير غير مربوط بالسيرفر بعد. افتح الكاشير على جهاز المحل بحساب المدير واضغط «تسجيل الدخول والربط» في الشريط الأسود أسفل الشاشة (مرة واحدة فقط)، وبعدها تظهر الأرقام هنا تلقائيًا.", "warn");
-    else if (!o.today) {
-      // يوم جديد ولسه مفيش حفظ من الكاشير: ده طبيعي والمحل مقفول، والأرقام لآخر يوم عمل. تنبيه بس لو عدّى 14 ساعة
-      status("لا يوجد حفظ من الكاشير اليوم حتى الآن · الأرقام لآخر يوم عمل ⁦" + o.day + "⁩ · آخر حفظ " + dateAr(o.savedAt) + " " + clock(o.savedAt) + (rtOn ? " · مباشر" : ""), Date.now() - o.savedAt > 14 * 3600000 ? "warn" : "");
-    } else {
-      var stale = Date.now() - o.savedAt > 15 * 60000;
-      status((stale ? "آخر حفظ من الكاشير " : "الكاشير متصل · آخر حفظ ") + ago(o.savedAt) + (rtOn ? " · مباشر" : ""), stale ? "warn" : "ok");
+    else {
+      // «متصل» = الكاشير بعت نبضة أو حفظ في آخر 3 دقايق. قلة البيع مش معناها إنه مقطوع
+      var live = rtOn ? " · مباشر" : "", lastDay = o.today ? "" : " · الأرقام لآخر يوم عمل ⁦" + o.day + "⁩";
+      var seen = o.beat ? Math.max(o.beat.seenAt, o.savedAt) : o.savedAt;
+      var quiet = (o.beat ? o.beat.now : Date.now()) - seen;
+      var saved = o.today ? "آخر حفظ " + ago(o.savedAt) : "آخر حفظ " + dateAr(o.savedAt) + " " + clock(o.savedAt);
+      if (o.beat && quiet < 3 * 60000) status("الكاشير متصل · " + (o.today ? "" : "لا توجد فواتير اليوم حتى الآن · ") + saved + lastDay + live, "ok");
+      else if (o.beat) status("الكاشير غير متصل من " + (quiet > 20 * 3600000 ? dateAr(seen) + " " : "") + clock(seen) + " · الأرقام هي آخر ما حُفظ، وأي بيع بعدها يظهر فور اتصاله" + lastDay, quiet > 14 * 3600000 ? "warn" : "");
+      else status(saved + lastDay + live, quiet > 14 * 3600000 ? "warn" : "");
     }
     var s = o.sum;
     $("lvNetL").textContent = !o.hasCopy || o.today ? "صافي مبيعات اليوم كله" : "صافي مبيعات آخر يوم عمل ⁦" + o.day + "⁩";
@@ -222,7 +225,7 @@
     } catch (_) { rtOn = false; }
   }
   function paintLiveTag() {
-    var el = $("lvStatus"); if (!el || !lastPos || !lastPos.hasCopy || /مباشر/.test(el.textContent)) return;
+    var el = $("lvStatus"); if (!el || !lastPos || !lastPos.hasCopy || /مباشر|غير متصل/.test(el.textContent)) return;
     if (rtOn) el.textContent += " · مباشر";
   }
   async function toggleOrdering() {

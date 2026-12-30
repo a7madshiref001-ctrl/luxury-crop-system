@@ -118,9 +118,21 @@
     return Object.keys(map).sort().map(function (k) { return map[k]; });
   }
 
+  /* نبضة الكاشير: بيقول للسيرفر «أنا شغال» كل دقيقة حتى لو مفيش بيع. الأعمار محسوبة بساعة السيرفر مش ساعة الجوال.
+     لو النداء فشل بترجع null والصفحة تعتمد على وقت آخر حفظ */
+  async function beat() {
+    try {
+      var r = await client().rpc("pos_seen", { p_key: STORE });
+      if (r.error || !r.data || !r.data.seen) return null;
+      var now = new Date(r.data.now).getTime(), seen = new Date(r.data.seen).getTime();
+      return now && seen ? { seenAt: seen, now: now } : null;
+    } catch (_) { return null; }
+  }
+
   /* كل اللي صفحة المتابعة محتاجاه في نداء واحد */
   async function overview(days) {
-    var h = await head();
+    var first = await Promise.all([head(), beat()]);
+    var h = first[0];
     var day = (h && h.day) || dayKey();
     var res = await Promise.all([salesOf(day), daysFrom(day, days || 7)]);
     var orders = res[0];
@@ -134,7 +146,7 @@
     }
     var who = function (id) { var u = staff.filter(function (x) { return x.id === id; })[0]; return u ? u.name : ""; };
     return {
-      hasCopy: !!h, day: day, today: day === dayKey(), savedAt: h ? new Date(h.updated_at).getTime() : 0,
+      hasCopy: !!h, day: day, today: day === dayKey(), savedAt: h ? new Date(h.updated_at).getTime() : 0, beat: first[1],
       device: h ? h.device : "", version: h ? h.app_version : "", rev: h ? h.rev : 0,
       store: (h && h.store) || {}, settings: (h && h.settings) || {}, staffCount: staff.filter(function (u) { return !u.off; }).length,
       soldOut: h && h.avail ? Object.keys(h.avail).filter(function (k) { return h.avail[k] === false; }) : [],
